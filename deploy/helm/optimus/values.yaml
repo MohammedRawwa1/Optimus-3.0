@@ -1,0 +1,186 @@
+# =============================================================================
+# Optimus 3.0 — Helm values
+# =============================================================================
+# The default install deploys the app tier AND the HA data tier. Point at
+# managed/external data services by setting the corresponding *.enabled=false and
+# overriding config.* endpoints. Credentials are NEVER templated into the chart
+# unless secrets.create=true; by default the chart references an existing Secret.
+# =============================================================================
+
+# Used to build resource names. With `helm install optimus .`, resources are
+# named `optimus-api`, `optimus-redis-0`, ... matching the Kustomize install.
+nameOverride: ""
+fullnameOverride: ""
+
+createNamespace: false
+namespaceOverride: ""
+
+imagePullSecrets: []
+
+commonLabels: {}
+commonAnnotations: {}
+
+# -----------------------------------------------------------------------------
+# API (backend)
+# -----------------------------------------------------------------------------
+api:
+  enabled: true
+  image:
+    repository: optimus/api
+    tag: "3.0.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 3
+  port: 3100
+  wsPort: 3101
+  service:
+    type: ClusterIP
+  resources:
+    requests: { cpu: "250m", memory: "512Mi" }
+    limits: { cpu: "1500m", memory: "2Gi" }
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 65
+    targetMemoryUtilizationPercentage: 75
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+
+# -----------------------------------------------------------------------------
+# Web (dashboard)
+# -----------------------------------------------------------------------------
+web:
+  enabled: true
+  image:
+    repository: optimus/web
+    tag: "3.0.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  port: 3000
+  # Server-side target for the /api/v1/* proxy and the /api/chat, /api/uploads,
+  # ... route handlers. Keep this pointing at the in-cluster API Service; the
+  # browser never calls it directly (requests are same-origin via the proxy).
+  orchestratorUrl: http://optimus-api:3100
+  service:
+    type: ClusterIP
+  resources:
+    requests: { cpu: "150m", memory: "256Mi" }
+    limits: { cpu: "1000m", memory: "1Gi" }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+# -----------------------------------------------------------------------------
+# Non-secret configuration (becomes the `optimus-config` ConfigMap)
+# -----------------------------------------------------------------------------
+config:
+  nodeEnv: production
+  logLevel: info
+  # memory | redis | kafka | rabbitmq
+  messageTransport: memory
+  corsOrigin: "*"
+  cookieSecure: true
+  # Public origin; must match the NEXT_PUBLIC_API_URL the web image was built with.
+  publicUrl: "https://optimus.example.com"
+
+  redisFallbackUrl: ""
+
+  # HA endpoints. Leave blank to derive from the release name + data-tier toggles.
+  redis:
+    sentinels: ""
+    masterName: "optimus-master"
+  kafka:
+    brokers: ""
+
+# -----------------------------------------------------------------------------
+# Secrets — reference an existing Secret (recommended) or template one.
+# -----------------------------------------------------------------------------
+secrets:
+  # Name of the Secret holding JWT_SECRET, MASTER_API_KEY, DATABASE_URL, provider
+  # API keys, ... Leave blank to use `<fullname>-secrets`.
+  existingSecret: ""
+  # Set true ONLY for a throwaway/dev install; values are then rendered into a
+  # Secret in-cluster. Never use this for real credentials in version control.
+  create: false
+  data: {}
+
+# -----------------------------------------------------------------------------
+# Ingress (the load balancer entrypoint)
+# -----------------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: nginx
+  host: optimus.example.com
+  path: /
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+  tls:
+    enabled: true
+    secretName: optimus-tls
+
+# -----------------------------------------------------------------------------
+# Optional HA data tier. Disable what you don't want; then override config.*
+# endpoints to point at your managed services.
+# -----------------------------------------------------------------------------
+
+# PostgreSQL via CloudNativePG (operator required separately).
+#   kubectl apply --server-side -f \
+#     https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.24/releases/cnpg-1.24.0.yaml
+postgres:
+  enabled: true
+  instances: 3
+  storage: 10Gi
+  storageClassName: ""
+  # App-user bootstrap Secret (keys: username, password). Applied out of band.
+  appSecretName: "optimus-postgres-app"
+  database: optimus
+  owner: optimus
+  minSyncReplicas: 1
+  maxSyncReplicas: 1
+  resources:
+    requests: { cpu: "250m", memory: "512Mi" }
+    limits: { cpu: "2", memory: "2Gi" }
+
+# Redis HA via Sentinel.
+redis:
+  enabled: true
+  image: redis:7-alpine
+  replicas: 3
+  storage: 2Gi
+  storageClassName: ""
+  resources:
+    requests: { cpu: "100m", memory: "128Mi" }
+    limits: { cpu: "500m", memory: "512Mi" }
+
+# Kafka HA via a 3-broker KRaft cluster (official Apache image).
+kafka:
+  enabled: true
+  image: apache/kafka:3.7.1
+  replicas: 3
+  storage: 5Gi
+  storageClassName: ""
+  clusterId: "MkU3OEVBNTcwNTJENDM2Qk"
+  resources:
+    requests: { cpu: "250m", memory: "512Mi" }
+    limits: { cpu: "1", memory: "1Gi" }
+
+# RabbitMQ HA as a 3-node cluster (only used with messageTransport=rabbitmq).
+rabbitmq:
+  enabled: false
+  image: rabbitmq:3.13-management
+  replicas: 3
+  storage: 2Gi
+  storageClassName: ""
+  resources:
+    requests: { cpu: "200m", memory: "256Mi" }
+    limits: { cpu: "1", memory: "1Gi" }
+  # Erlang cookie Secret key (inside the optimus secrets Secret).
+  erlangCookieKey: RABBITMQ_ERLANG_COOKIE
+  passwordKey: RABBITMQ_PASSWORD

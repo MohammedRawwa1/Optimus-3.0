@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# Optimus 3.0 — Web image (Next.js dashboard)
+# =============================================================================
+# Build context is the monorepo root:
+#   docker build -f docker/Dockerfile.web \
+#     --build-arg NEXT_PUBLIC_API_URL=http://localhost:3100 \
+#     -t optimus/web:3.0.0 .
+#
+# NEXT_PUBLIC_* values are inlined at build time, so the API URL is a build arg.
+# =============================================================================
+
+FROM node:20-alpine AS builder
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+WORKDIR /app
+
+ARG NEXT_PUBLIC_API_URL=http://localhost:3100
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
+COPY config ./config
+COPY packages ./packages
+COPY apps/web ./apps/web
+COPY apps/api/package.json ./apps/api/package.json
+# --ignore-scripts suppresses the root "prepare" hook (`pnpm build`); the build is
+# run explicitly below in topological order, so the recursive hook is redundant.
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts
+
+# Build the web app and every workspace package it depends on (topological).
+RUN pnpm --filter @optimus/web... build
+
+# -----------------------------------------------------------------------------
+# Runtime — uses Next.js standalone output (traced, minimal).
+# -----------------------------------------------------------------------------
+FROM node:20-alpine AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+
+RUN addgroup -S optimus && adduser -S optimus -G optimus
+
+COPY --from=builder /app/apps/web/.next/standalone ./
+COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder /app/apps/web/public ./apps/web/public
+
+RUN chown -R optimus:optimus /app
+USER optimus
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "apps/web/server.js"]

@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#3b82f6"/>
+      <stop offset="100%" style="stop-color:#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="bg2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#06b6d4"/>
+      <stop offset="100%" style="stop-color:#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="bg3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#8b5cf6"/>
+      <stop offset="100%" style="stop-color:#d946ef"/>
+    </linearGradient>
+  </defs>
+  <!-- Pixelated background grid -->
+  <rect x="0" y="0" width="128" height="128" rx="16" ry="16" fill="url(#bg)"/>
+
+  <!-- Pixel grid: 10 columns x 12 rows of 10x10 pixels, representing 20 agents stacked -->
+  <!-- Row 1-3: Agent group A (Analytics) - Blue tones -->
+  <rect x="14" y="14" width="10" height="10" rx="2" fill="#60a5fa" opacity="0.9"/>
+  <rect x="28" y="14" width="10" height="10" rx="2" fill="#3b82f6" opacity="0.9"/>
+  <rect x="42" y="14" width="10" height="10" rx="2" fill="#2563eb" opacity="0.8"/>
+  <rect x="56" y="14" width="10" height="10" rx="2" fill="#1d4ed8" opacity="0.7"/>
+  <rect x="70" y="14" width="10" height="10" rx="2" fill="#1e40af" opacity="0.6"/>
+
+  <rect x="14" y="28" width="10" height="10" rx="2" fill="#818cf8" opacity="0.9"/>
+  <rect x="28" y="28" width="10" height="10" rx="2" fill="#6366f1" opacity="0.9"/>
+  <rect x="42" y="28" width="10" height="10" rx="2" fill="#4f46e5" opacity="0.8"/>
+  <rect x="56" y="28" width="10" height="10" rx="2" fill="#4338ca" opacity="0.7"/>
+  <rect x="70" y="28" width="10" height="10" rx="2" fill="#3730a3" opacity="0.6"/>
+
+  <rect x="14" y="42" width="10" height="10" rx="2" fill="#a78bfa" opacity="0.9"/>
+  <rect x="28" y="42" width="10" height="10" rx="2" fill="#8b5cf6" opacity="0.9"/>
+  <rect x="42" y="42" width="10" height="10" rx="2" fill="#7c3aed" opacity="0.8"/>
+  <rect x="56" y="42" width="10" height="10" rx="2" fill="#6d28d9" opacity="0.7"/>
+  <rect x="70" y="42" width="10" height="10" rx="2" fill="#5b21b6" opacity="0.6"/>
+
+  <!-- Row 4-6: Agent group B (Orchestration) - Purple/Cyan tones -->
+  <rect x="14" y="56" width="10" height="10" rx="2" fill="#c084fc" opacity="0.9"/>
+  <rect x="28" y="56" width="10" height="10" rx="2" fill="#a855f7" opacity="0.9"/>
+  <rect x="42" y="56" width="10" height="10" rx="2" fill="#9333ea" opacity="0.8"/>
+  <rect x="56" y="56" width="10" height="10" rx="2" fill="#7e22ce" opacity="0.7"/>
+  <rect x="70" y="56" width="10" height="10" rx="2" fill="#6b21a8" opacity="0.6"/>
+
+  <rect x="14" y="70" width="10" height="10" rx="2" fill="#22d3ee" opacity="0.9"/>
+  <rect x="28" y="70" width="10" height="10" rx="2" fill="#06b6d4" opacity="0.9"/>
+  <rect x="42" y="70" width="10" height="10" rx="2" fill="#0891b2" opacity="0.8"/>
+  <rect x="56" y="70" width="10" height="10" rx="2" fill="#0e7490" opacity="0.7"/>
+  <rect x="70" y="70" width="10" height="10" rx="2" fill="#155e75" opacity="0.6"/>
+
+  <!-- Row 7-9: Agent group C (Execution) - Emerald/Teal tones -->
+  <rect x="14" y="84" width="10" height="10" rx="2" fill="#34d399" opacity="0.9"/>
+  <rect x="28" y="84" width="10" height="10" rx="2" fill="#10b981" opacity="0.9"/>
+  <rect x="42" y="84" width="10" height="10" rx="2" fill="#059669" opacity="0.8"/>
+  <rect x="56" y="84" width="10" height="10" rx="2" fill="#047857" opacity="0.7"/>
+  <rect x="70" y="84" width="10" height="10" rx="2" fill="#065f46" opacity="0.6"/>
+
+  <rect x="14" y="98" width="10" height="10" rx="2" fill="#f59e0b" opacity="0.9"/>
+  <rect x="28" y="98" width="10" height="10" rx="2" fill="#d97706" opacity="0.9"/>
+  <rect x="42" y="98" width="10" height="10" rx="2" fill="#b45309" opacity="0.8"/>
+  <rect x="56" y="98" width="10" height="10" rx="2" fill="#92400e" opacity="0.7"/>
+  <rect x="70" y="98" width="10" height="10" rx="2" fill="#78350f" opacity="0.6"/>
+
+  <!-- MIMO text overlay (pixelated) -->
+  <text x="64" y="68" text-anchor="middle" dominant-baseline="central"
+        font-family="'Courier New', monospace" font-size="32" font-weight="900"
+        fill="white" opacity="0.15" letter-spacing="2">
+    MIMO
+  </text>
+
+  <!-- Lightning bolt symbol -->
+  <polygon points="64,38 58,60 64,58 60,80 74,54 66,56 72,38"
+           fill="white" opacity="0.12"/>
+
+  <!-- Pixelation overlay grid lines (subtle) -->
+  <g stroke="rgba(255,255,255,0.03)" stroke-width="0.5">
+    <line x1="13" y1="0" x2="13" y2="128"/>
+    <line x1="27" y1="0" x2="27" y2="128"/>
+    <line x1="41" y1="0" x2="41" y2="128"/>
+    <line x1="55" y1="0" x2="55" y2="128"/>
+    <line x1="69" y1="0" x2="69" y2="128"/>
+    <line x1="83" y1="0" x2="83" y2="128"/>
+    <line x1="0" y1="13" x2="128" y2="13"/>
+    <line x1="0" y1="27" x2="128" y2="27"/>
+    <line x1="0" y1="41" x2="128" y2="41"/>
+    <line x1="0" y1="55" x2="128" y2="55"/>
+    <line x1="0" y1="69" x2="128" y2="69"/>
+    <line x1="0" y1="83" x2="128" y2="83"/>
+    <line x1="0" y1="97" x2="128" y2="97"/>
+    <line x1="0" y1="111" x2="128" y2="111"/>
+  </g>
+
+  <!-- Border -->
+  <rect x="0" y="0" width="128" height="128" rx="16" ry="16"
+        fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="2"/>
+</svg>

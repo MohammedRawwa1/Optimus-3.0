@@ -1,0 +1,43 @@
+Optimus 3.0 deployed to namespace {{ include "optimus.namespace" . }}.
+
+Components:
+  {{- if .Values.api.enabled }}
+  - API:      {{ include "optimus.fullname" . }}-api:{{ .Values.api.port }} ({{ .Values.api.replicaCount }} replicas)
+  {{- end }}
+  {{- if .Values.web.enabled }}
+  - Web:      {{ include "optimus.fullname" . }}-web:{{ .Values.web.port }} ({{ .Values.web.replicaCount }} replicas)
+  {{- end }}
+  {{- if .Values.postgres.enabled }}
+  - Postgres: {{ include "optimus.fullname" . }}-postgres-rw / -ro  (CloudNativePG, {{ .Values.postgres.instances }} instances)
+  {{- end }}
+  {{- if .Values.redis.enabled }}
+  - Redis:    {{ include "optimus.fullname" . }}-redis-headless (Sentinel, {{ .Values.redis.replicas }} nodes)
+  {{- end }}
+  {{- if .Values.kafka.enabled }}
+  - Kafka:    {{ include "optimus.fullname" . }}-kafka-headless (KRaft, {{ .Values.kafka.replicas }} brokers)
+  {{- end }}
+  {{- if .Values.rabbitmq.enabled }}
+  - RabbitMQ: {{ include "optimus.fullname" . }}-rabbitmq ({{ .Values.rabbitmq.replicas }} nodes)
+  {{- end }}
+
+Next steps:
+  1. Create the credentials Secret BEFORE the app needs it:
+       kubectl -n {{ include "optimus.namespace" . }} create secret generic {{ include "optimus.secretName" . }} \
+         --from-literal=JWT_SECRET="$(openssl rand -hex 32)" \
+         --from-literal=OPENAI_API_KEY="sk-..."
+     (or set secrets.create=true with secrets.data for a throwaway install)
+  {{- if .Values.postgres.enabled }}
+  2. Postgres bootstrap Secret (keys: username, password) must exist, then
+     DATABASE_URL should point at {{ include "optimus.fullname" . }}-postgres-rw:5432.
+  3. Install the CloudNativePG operator if you have not already:
+       kubectl apply --server-side -f \
+         https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.24/releases/cnpg-1.24.0.yaml
+  {{- end }}
+
+Check rollout status:
+  kubectl -n {{ include "optimus.namespace" . }} rollout status deploy/{{ include "optimus.fullname" . }}-api
+
+{{- if .Values.ingress.enabled }}
+
+Open http://{{ .Values.ingress.host }}{{ if .Values.ingress.tls.enabled }} (https once the TLS secret exists){{ end }}.
+{{- end }}

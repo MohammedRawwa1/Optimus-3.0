@@ -1,0 +1,67 @@
+# =============================================================================
+# PostgreSQL — production-grade HA via CloudNativePG (CNPG)
+# =============================================================================
+# This is a *highly available* Postgres: 1 primary + 2 hot-standby replicas,
+# automatic failover, and 1 synchronous standby (zero data loss on failover).
+#
+#   Requires the CloudNativePG operator (one-time, cluster-scoped):
+#     kubectl apply --server-side -f \
+#       https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.24/releases/cnpg-1.24.0.yaml
+#
+# The operator creates three stable Services for us:
+#   optimus-postgres-rw  -> the current PRIMARY   (read/write)   <-- DATABASE_URL
+#   optimus-postgres-ro  -> the read-only replicas                <-- DATABASE_REPLICA_URLS
+#   optimus-postgres-r   -> any instance
+#
+# Both Postgres credentials and the app password live in the
+# `optimus-postgres-app` Secret (keys: username, password) — see
+# 02-secret.example.yaml. The API's DATABASE_URL must use that same password so
+# the app user, the bootstrap user, and the connection string all line up.
+# =============================================================================
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: optimus-postgres
+  namespace: optimus
+  labels: { app: optimus-postgres, app.kubernetes.io/part-of: optimus }
+spec:
+  # One primary + two replicas => survives a single node/instance loss.
+  instances: 3
+  primaryUpdateStrategy: unsupervised
+
+  # Synchronous replication: require 1 quorum-linked standby before a commit
+  # is acknowledged, so a failover cannot lose an acknowledged transaction.
+  minSyncReplicas: 1
+  maxSyncReplicas: 1
+
+  storage:
+    size: 10Gi
+
+  resources:
+    requests: { cpu: "250m", memory: "512Mi" }
+    limits: { cpu: "2", memory: "2Gi" }
+
+  # Spread instances across nodes so one node loss never takes the quorum down.
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred
+
+  # Who owns the application database. Credentials come from our own Secret so
+  # the password matches DATABASE_URL in optimus-secrets.
+  bootstrap:
+    initdb:
+      database: optimus
+      owner: optimus
+      secret:
+        name: optimus-postgres-app
+
+  postgresql:
+    parameters:
+      max_connections: "200"
+      shared_buffers: "256MB"
+      # Recycle connections freed by the API pool quickly.
+      idle_in_transaction_session_timeout: "60s"
+
+  # No object store is configured here (no cloud credentials in a manifest).
+  # Add spec.backup.barmanObjectStore to enable continuous backups + PITR.

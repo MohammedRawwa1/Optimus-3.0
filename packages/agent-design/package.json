@@ -1,0 +1,39 @@
+{
+  "name": "@optimus/agent-design",
+  "version": "0.2.0",
+  "private": true,
+  "description": "MIMO Agent Design — Formal specification, runtime, and export format for a modular AI Agent Operating System",
+  "keywords": ["agent", "design", "specification", "runtime", "aio", "modular", "versioned"],
+  "license": "MIT",
+  "author": "MIMO Team",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist",
+    "test": "vitest run --reporter=verbose",
+    "test:watch": "vitest",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@optimus/core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0",
+    "@types/node": "^20.14.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

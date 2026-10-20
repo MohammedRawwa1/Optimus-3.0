@@ -1,0 +1,119 @@
+{{- if .Values.web.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "optimus.fullname" . }}-web
+  namespace: {{ include "optimus.namespace" . }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ include "optimus.fullname" . }}-web
+    app.kubernetes.io/component: web
+spec:
+  replicas: {{ .Values.web.replicaCount }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      app: {{ include "optimus.fullname" . }}-web
+  template:
+    metadata:
+      labels:
+        app: {{ include "optimus.fullname" . }}-web
+        app.kubernetes.io/component: web
+      {{- with .Values.commonAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: {{ include "optimus.fullname" . }}-web
+      containers:
+        - name: web
+          image: "{{ .Values.web.image.repository }}:{{ .Values.web.image.tag }}"
+          imagePullPolicy: {{ .Values.web.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.web.port }}
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.config.nodeEnv | quote }}
+            - name: PORT
+              value: {{ .Values.web.port | quote }}
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            # Server-side target for the /api/v1/* proxy (and the /api/chat,
+            # /api/uploads, ... route handlers). Without it the pod would try
+            # its own localhost:3100 and every browser call would 502.
+            - name: ORCHESTRATOR_URL
+              value: {{ .Values.web.orchestratorUrl | quote }}
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "optimus.fullname" . }}-web
+  namespace: {{ include "optimus.namespace" . }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ include "optimus.fullname" . }}-web
+spec:
+  type: {{ .Values.web.service.type }}
+  selector:
+    app: {{ include "optimus.fullname" . }}-web
+  ports:
+    - name: http
+      port: {{ .Values.web.port }}
+      targetPort: http
+{{- if .Values.web.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "optimus.fullname" . }}-web
+  namespace: {{ include "optimus.namespace" . }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "optimus.fullname" . }}-web
+  minReplicas: {{ .Values.web.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.web.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.web.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}

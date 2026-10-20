@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: optimus-api
+  namespace: optimus
+  labels: { app: optimus-api, app.kubernetes.io/component: api }
+spec:
+  replicas: 3
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: optimus-api }
+  template:
+    metadata:
+      labels: { app: optimus-api, app.kubernetes.io/component: api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3100"
+        prometheus.io/path: "/api/v1/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      # Spread replicas across nodes so one node loss cannot take out the API.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: optimus-api }
+      containers:
+        - name: api
+          image: optimus/api:3.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3100
+            - name: mcp-ws
+              containerPort: 3101
+          envFrom:
+            - configMapRef:
+                name: optimus-config
+            - secretRef:
+                name: optimus-secrets
+                optional: true
+          readinessProbe:
+            httpGet: { path: /api/v1/health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/v1/health, port: http }
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: "250m", memory: "512Mi" }
+            limits: { cpu: "1500m", memory: "2Gi" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: optimus-home
+              mountPath: /home/optimus/.optimus
+      volumes:
+        - name: optimus-home
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: optimus-api
+  namespace: optimus
+  labels: { app: optimus-api }
+spec:
+  type: ClusterIP
+  selector: { app: optimus-api }
+  ports:
+    - name: http
+      port: 3100
+      targetPort: http
+    - name: mcp-ws
+      port: 3101
+      targetPort: mcp-ws
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: optimus-api
+  namespace: optimus
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: optimus-api
+  minReplicas: 3
+  maxReplicas: 12
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 65 }
+    - type: Resource
+      resource:
+        name: memory
+        target: { type: Utilization, averageUtilization: 75 }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: optimus-api
+  namespace: optimus
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: optimus-api }

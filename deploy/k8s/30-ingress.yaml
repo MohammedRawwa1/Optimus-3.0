@@ -1,0 +1,61 @@
+# =============================================================================
+# Load balancer
+# =============================================================================
+# The Ingress is the single entrypoint. An ingress controller (nginx-ingress,
+# Traefik, or a cloud LB) fronts it and balances across the web/api pods.
+#
+# Requirements:
+#   - an ingress controller installed (e.g. ingress-nginx)
+#   - DNS for the host pointing at the controller's LoadBalancer IP
+#   - a TLS secret named optimus-tls (or drop the tls: block for HTTP only)
+#
+# The web image must be built with NEXT_PUBLIC_API_URL=https://<host>, because
+# Next.js inlines NEXT_PUBLIC_* at build time and the browser calls this host
+# for BOTH the UI (/) and the API (/api).
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: optimus
+  namespace: optimus
+  annotations:
+    # WebSocket upgrades (MCP stream at /ws) need long-lived connections.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - optimus.example.com
+      secretName: optimus-tls
+  rules:
+    - host: optimus.example.com
+      http:
+        paths:
+          # REST API
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: optimus-api
+                port:
+                  number: 3100
+          # MCP WebSocket stream
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: optimus-api
+                port:
+                  number: 3101
+          # Dashboard (catch-all)
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: optimus-web
+                port:
+                  number: 3000

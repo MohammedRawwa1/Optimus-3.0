@@ -1,0 +1,20 @@
+apiVersion: v2
+name: optimus
+description: >-
+  Optimus 3.0 — AI agent platform. Deploys the API, the web dashboard, and an
+  optional production-grade HA data tier (CloudNativePG Postgres, Redis
+  Sentinel, 3-broker KRaft Kafka, 3-node RabbitMQ).
+type: application
+version: 3.0.0
+appVersion: "3.0.0"
+kubeVersion: ">=1.24.0-0"
+home: https://github.com/optimus-ai/optimus
+sources:
+  - https://github.com/optimus-ai/optimus
+keywords:
+  - ai
+  - agents
+  - llm
+  - orchestration
+maintainers:
+  - name: Optimus

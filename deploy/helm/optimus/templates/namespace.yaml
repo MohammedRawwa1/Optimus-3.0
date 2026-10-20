@@ -1,0 +1,8 @@
+{{- if .Values.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "optimus.namespace" . }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+{{- end }}

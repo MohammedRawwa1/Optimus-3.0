@@ -1,0 +1,176 @@
+# =============================================================================
+# Optimus 3.0 — local/prod-like stack
+# =============================================================================
+#   docker compose up --build
+#
+#   web   → http://localhost:3000
+#   api   → http://localhost:3100  (docs at /api/v1/docs)
+#   mcp   → ws://localhost:3101/ws/mcp
+#
+# Provider API keys are read from the environment (or a .env file next to this
+# compose file). Nothing secret is baked into the images.
+#
+# NOTE: this compose file runs the data tier as SINGLE nodes for a laptop / CI.
+# For production HA (Postgres primary+replicas, Redis Sentinel, 3-broker Kafka,
+# 3-node RabbitMQ) use deploy/k8s (Kustomize) or deploy/helm/optimus.
+# =============================================================================
+
+name: optimus
+
+services:
+  # ── Infrastructure ────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-optimus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-optimus}
+      POSTGRES_DB: ${POSTGRES_DB:-optimus}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-optimus}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Official Apache Kafka image (bitnami/kafka is no longer published on Docker Hub).
+  # Single-node KRaft; the production HA equivalent is deploy/k8s/12-kafka.yaml.
+  kafka:
+    image: apache/kafka:3.7.1
+    ports:
+      # 9092 is for other containers (INTERNAL); 29092 is the host-facing
+      # listener, so a locally-run `pnpm dev` API can reach this broker too.
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      # Two client listeners: INTERNAL is advertised by service name (used by
+      # the api container), EXTERNAL is advertised as localhost so host tooling
+      # and a host-run API can connect. Advertising a single `kafka:9092` name
+      # makes the broker unreachable from outside the compose network.
+      KAFKA_LISTENERS: "INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:9092,EXTERNAL://localhost:29092"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      # ^ probes the INTERNAL listener from inside the container
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-optimus}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-optimus}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ── Application ───────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    image: optimus/api:3.0.0
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3100"
+      HOST: 0.0.0.0
+      MCP_WS_PORT: "3101"
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://${POSTGRES_USER:-optimus}:${POSTGRES_PASSWORD:-optimus}@postgres:5432/${POSTGRES_DB:-optimus}
+      KAFKA_BROKERS: kafka:9092
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-optimus}:${RABBITMQ_PASSWORD:-optimus}@rabbitmq:5672
+      # memory | redis | kafka | rabbitmq
+      OPTIMUS_MESSAGE_TRANSPORT: ${OPTIMUS_MESSAGE_TRANSPORT:-kafka}
+      # Kafka's first producer.connect() can exceed the 5s default, which would
+      # make the bus silently degrade to the in-process transport.
+      OPTIMUS_BUS_CONNECT_TIMEOUT: "15000"
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:-}
+      MASTER_API_KEY: ${MASTER_API_KEY:-}
+      # Provider credentials — pass through from the host environment.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ports:
+      - "3100:3100"
+      - "3101:3101"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+      args:
+        # Empty by default: the browser calls /api/v1/* on its own origin and the
+        # Next server proxies to the orchestrator (see ORCHESTRATOR_URL below).
+        # Set this only when the frontend must call a separate API origin.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    image: optimus/web:3.0.0
+    depends_on:
+      - api
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      # Server-side target for the /api/v1/* proxy and the existing /api/chat,
+      # /api/uploads, ... route handlers. Inside the compose network the
+      # orchestrator is reached by service name, not localhost.
+      ORCHESTRATOR_URL: http://api:3100
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  kafkadata:
+  rabbitdata:

@@ -1,0 +1,23 @@
+{
+  "name": "@optimus/marketing-skills",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MIMO 2.6 Marketing Skills — 45+ AI-powered marketing skills from marketingskills-main covering SEO, content, copywriting, CRM, and more",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@optimus/core": "workspace:*",
+    "@optimus/skills-engine": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

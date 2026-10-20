@@ -1,0 +1,164 @@
+{{- if .Values.redis.enabled }}
+{{- $fn := include "optimus.fullname" . -}}
+{{- $ns := include "optimus.namespace" . -}}
+# HA Redis via Sentinel: `replicas` pods each run redis-server + redis-sentinel.
+# One is primary, the rest are hot replicas; a sentinel quorum auto-promotes on
+# failure. The API connects through REDIS_SENTINELS (see the ConfigMap).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-redis-headless
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-redis
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: {{ $fn }}-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+    - name: sentinel
+      port: 26379
+      targetPort: 26379
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fn }}-redis-scripts
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-redis
+data:
+  start.sh: |
+    #!/bin/sh
+    set -eu
+
+    ORDINAL="${POD_NAME##*-}"
+    DATA=/data
+    mkdir -p "$DATA"
+    REDIS_CONF="$DATA/redis.conf"
+    SENTINEL_CONF="$DATA/sentinel.conf"
+
+    if [ ! -f "$REDIS_CONF" ]; then
+      cat > "$REDIS_CONF" <<EOF
+    port 6379
+    bind 0.0.0.0
+    protected-mode no
+    appendonly yes
+    appendfsync everysec
+    save 900 1
+    dir $DATA
+    EOF
+    fi
+
+    if ! grep -qE '^[[:space:]]*replicaof ' "$REDIS_CONF"; then
+      if [ "$ORDINAL" != "0" ]; then
+        echo "replicaof $MASTER_HOST 6379" >> "$REDIS_CONF"
+      fi
+    fi
+
+    redis-server "$REDIS_CONF" &
+    REDIS_PID=$!
+
+    if [ ! -f "$SENTINEL_CONF" ]; then
+      cat > "$SENTINEL_CONF" <<EOF
+    port 26379
+    bind 0.0.0.0
+    protected-mode no
+    dir $DATA
+    sentinel monitor {{ .Values.config.redis.masterName }} $MASTER_HOST 6379 2
+    sentinel down-after-milliseconds {{ .Values.config.redis.masterName }} 5000
+    sentinel failover-timeout {{ .Values.config.redis.masterName }} 60000
+    sentinel parallel-syncs {{ .Values.config.redis.masterName }} 1
+    EOF
+    fi
+
+    redis-sentinel "$SENTINEL_CONF" &
+    SENTINEL_PID=$!
+
+    while kill -0 "$REDIS_PID" 2>/dev/null && kill -0 "$SENTINEL_PID" 2>/dev/null; do
+      sleep 5
+    done
+    exit 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fn }}-redis
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-redis
+spec:
+  serviceName: {{ $fn }}-redis-headless
+  replicas: {{ .Values.redis.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: {{ $fn }}-redis
+  template:
+    metadata:
+      labels:
+        app: {{ $fn }}-redis
+    spec:
+      terminationGracePeriodSeconds: 30
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: {{ $fn }}-redis
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          command: ["/bin/sh", "/scripts/start.sh"]
+          ports:
+            - name: redis
+              containerPort: 6379
+            - name: sentinel
+              containerPort: 26379
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: MASTER_HOST
+              value: "{{ $fn }}-redis-0.{{ $fn }}-redis-headless.{{ $ns }}.svc.cluster.local"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: scripts
+              mountPath: /scripts
+          readinessProbe:
+            exec: { command: ["redis-cli", "-p", "6379", "ping"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["redis-cli", "-p", "6379", "ping"] }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ $fn }}-redis-scripts
+            defaultMode: 0555
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.redis.storageClassName }}
+        storageClassName: {{ .Values.redis.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage }}
+{{- end }}

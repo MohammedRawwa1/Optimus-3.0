@@ -1,0 +1,41 @@
+{
+  "name": "@optimus/orchestrator",
+  "version": "0.2.0",
+  "private": true,
+  "description": "MIMO 2.6 Agent Orchestrator — Swarm coordination, task management, agent lifecycle",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@optimus/core": "workspace:*",
+    "@optimus/second-brain": "workspace:*",
+    "@optimus/mcp": "workspace:*",
+    "@optimus/skills-engine": "workspace:*",
+    "@optimus/graph-reasoning": "workspace:*",
+    "@optimus/prompt-engine": "workspace:*",
+    "@optimus/plugin-system": "workspace:*"
+  },
+  "optionalDependencies": {
+    "ioredis": "^5.11.1",
+    "kafkajs": "^2.2.4",
+    "amqplib": "^0.10.4",
+    "bullmq": "^5.63.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

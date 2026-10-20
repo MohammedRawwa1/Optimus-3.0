@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+.cache/
+*.tsbuildinfo
+.env
+.env.local
+# Backups made by scripts/patch-env.py — they contain real secrets.
+.env.bak
+.env.*.bak
+*.log
+.DS_Store
+Thumbs.db
+.vscode/settings.json
+*.test.ts.snap
+coverage/
+.turbo/

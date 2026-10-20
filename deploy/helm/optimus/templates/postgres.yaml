@@ -1,0 +1,40 @@
+{{- if .Values.postgres.enabled }}
+# HA PostgreSQL via CloudNativePG. The operator creates:
+#   <name>-rw (primary), <name>-ro (replicas), <name>-r (any).
+# Requires the CNPG operator to be installed separately.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "optimus.fullname" . }}-postgres
+  namespace: {{ include "optimus.namespace" . }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ include "optimus.fullname" . }}-postgres
+spec:
+  instances: {{ .Values.postgres.instances }}
+  primaryUpdateStrategy: unsupervised
+  minSyncReplicas: {{ .Values.postgres.minSyncReplicas }}
+  maxSyncReplicas: {{ .Values.postgres.maxSyncReplicas }}
+  storage:
+    size: {{ .Values.postgres.storage }}
+    {{- if .Values.postgres.storageClassName }}
+    storageClassName: {{ .Values.postgres.storageClassName }}
+    {{- end }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred
+  bootstrap:
+    initdb:
+      database: {{ .Values.postgres.database }}
+      owner: {{ .Values.postgres.owner }}
+      secret:
+        name: {{ .Values.postgres.appSecretName }}
+  postgresql:
+    parameters:
+      max_connections: "200"
+      shared_buffers: "256MB"
+      idle_in_transaction_session_timeout: "60s"
+{{- end }}

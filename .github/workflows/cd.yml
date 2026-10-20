@@ -1,0 +1,109 @@
+name: CD
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy to the cluster after pushing images'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  API_IMAGE: ${{ github.repository_owner }}/optimus-api
+  WEB_IMAGE: ${{ github.repository_owner }}/optimus-web
+
+jobs:
+  images:
+    name: Build & push images
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute tag
+        id: meta
+        run: echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & push API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.API_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.web
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://optimus.example.com' }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.WEB_IMAGE }}:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.WEB_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to Kubernetes
+    runs-on: ubuntu-latest
+    needs: images
+    # Auto-deploy on version tags; manual dispatch must opt in.
+    if: ${{ github.event_name == 'push' || inputs.deploy }}
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.30.0'
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p "$HOME/.kube"
+          printf '%s' "${{ secrets.KUBE_CONFIG }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Pin image tags
+        run: |
+          cd deploy/k8s
+          kustomize edit set image optimus/api=${{ env.REGISTRY }}/${{ env.API_IMAGE }}:${{ needs.images.outputs.tag }}
+          kustomize edit set image optimus/web=${{ env.REGISTRY }}/${{ env.WEB_IMAGE }}:${{ needs.images.outputs.tag }}
+
+      - name: Apply manifests
+        run: kubectl apply -k deploy/k8s
+
+      - name: Wait for rollout
+        run: |
+          kubectl -n optimus rollout status deployment/optimus-api --timeout=180s
+          kubectl -n optimus rollout status deployment/optimus-web --timeout=180s
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          kubectl -n optimus rollout undo deployment/optimus-api || true
+          kubectl -n optimus rollout undo deployment/optimus-web || true

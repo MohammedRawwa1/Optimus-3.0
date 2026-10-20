@@ -1,0 +1,26 @@
+{
+  "name": "@optimus/mcp",
+  "version": "0.2.0",
+  "private": true,
+  "description": "MIMO 2.6 MCP Integration — Model Context Protocol server, broker, and transport",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" },
+    "./transport": { "import": "./dist/transport/index.js", "types": "./dist/transport/index.d.ts" }
+  },
+  "scripts": {
+    "build": "tsc", "dev": "tsc --watch", "test": "vitest run", "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@optimus/core": "workspace:*",
+    "@optimus/skills-engine": "workspace:*",
+    "ws": "^8.17.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0",
+    "@types/ws": "^8.5.10"
+  }
+}

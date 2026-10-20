@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "optimus.fullname" . }}-config
+  namespace: {{ include "optimus.namespace" . }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+data:
+  NODE_ENV: {{ .Values.config.nodeEnv | quote }}
+  PORT: {{ .Values.api.port | quote }}
+  HOST: "0.0.0.0"
+  MCP_WS_PORT: {{ .Values.api.wsPort | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  {{- if .Values.redis.enabled }}
+  # Sentinel mode: the driver follows a primary failover automatically.
+  REDIS_URL: {{ include "optimus.redis.url" . | quote }}
+  REDIS_SENTINELS: {{ include "optimus.redis.sentinels" . | quote }}
+  REDIS_SENTINEL_MASTER: {{ .Values.config.redis.masterName | quote }}
+  {{- else if .Values.config.redisFallbackUrl }}
+  REDIS_URL: {{ .Values.config.redisFallbackUrl | quote }}
+  {{- end }}
+  {{- if .Values.kafka.enabled }}
+  KAFKA_BROKERS: {{ include "optimus.kafka.brokers" . | quote }}
+  {{- else if .Values.config.kafka.brokers }}
+  KAFKA_BROKERS: {{ .Values.config.kafka.brokers | quote }}
+  {{- end }}
+  OPTIMUS_MESSAGE_TRANSPORT: {{ .Values.config.messageTransport | quote }}
+  CORS_ORIGIN: {{ .Values.config.corsOrigin | quote }}
+  OPTIMUS_COOKIE_SECURE: {{ .Values.config.cookieSecure | quote }}
+  OPTIMUS_PUBLIC_URL: {{ .Values.config.publicUrl | quote }}

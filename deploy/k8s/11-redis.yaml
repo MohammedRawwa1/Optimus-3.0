@@ -1,0 +1,177 @@
+# =============================================================================
+# Redis — production-grade HA via Redis Sentinel
+# =============================================================================
+# Three pods, each running redis-server AND redis-sentinel. One pod is the
+# primary, the other two are hot replicas. A quorum of 2 sentinels promotes a
+# replica if the primary dies, so failover is automatic and needs no operator.
+#
+# The app connects through Sentinel by setting REDIS_SENTINELS (see
+# 01-config.yaml) to all three sentinel endpoints:
+#
+#   REDIS_SENTINELS=optimus-redis-0.optimus-redis-headless.optimus.svc.cluster.local:26379,\
+#                   optimus-redis-1.optimus-redis-headless.optimus.svc.cluster.local:26379,\
+#                   optimus-redis-2.optimus-redis-headless.optimus.svc.cluster.local:26379
+#   REDIS_SENTINEL_MASTER=optimus-master
+#
+# The RedisDriver detects REDIS_SENTINELS and routes through ioredis' Sentinel
+# support; a failover is picked up without a restart. If REDIS_SENTINELS is
+# unset the driver keeps using the single REDIS_URL, so both modes are supported.
+#
+# State (including Sentinel's view of who the master is) is persisted on each
+# pod's PVC, so a restarted pod rejoins in the right role.
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: optimus-redis-headless
+  namespace: optimus
+  labels: { app: optimus-redis }
+spec:
+  clusterIP: None
+  # Resolve pods even before they are Ready, so Sentinel can find the master
+  # during the initial bootstrap.
+  publishNotReadyAddresses: true
+  selector: { app: optimus-redis }
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+    - name: sentinel
+      port: 26379
+      targetPort: 26379
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: optimus-redis-scripts
+  namespace: optimus
+  labels: { app: optimus-redis }
+data:
+  start.sh: |
+    #!/bin/sh
+    set -eu
+
+    ORDINAL="${POD_NAME##*-}"
+    DATA=/data
+    mkdir -p "$DATA"
+    REDIS_CONF="$DATA/redis.conf"
+    SENTINEL_CONF="$DATA/sentinel.conf"
+
+    # --- redis-server -------------------------------------------------------
+    if [ ! -f "$REDIS_CONF" ]; then
+      cat > "$REDIS_CONF" <<EOF
+    port 6379
+    bind 0.0.0.0
+    protected-mode no
+    appendonly yes
+    appendfsync everysec
+    save 900 1
+    dir $DATA
+    EOF
+    fi
+
+    # Seed replication only on first boot: the initial master is pod-0, every
+    # other pod starts as its replica. On failover, Sentinel rewrites this file
+    # (CONFIG REWRITE) so a restarted pod comes back in the correct role.
+    if ! grep -qE '^[[:space:]]*replicaof ' "$REDIS_CONF"; then
+      if [ "$ORDINAL" != "0" ]; then
+        echo "replicaof $MASTER_HOST 6379" >> "$REDIS_CONF"
+      fi
+    fi
+
+    redis-server "$REDIS_CONF" &
+    REDIS_PID=$!
+
+    # --- redis-sentinel -----------------------------------------------------
+    if [ ! -f "$SENTINEL_CONF" ]; then
+      cat > "$SENTINEL_CONF" <<EOF
+    port 26379
+    bind 0.0.0.0
+    protected-mode no
+    dir $DATA
+    sentinel monitor optimus-master $MASTER_HOST 6379 2
+    sentinel down-after-milliseconds optimus-master 5000
+    sentinel failover-timeout optimus-master 60000
+    sentinel parallel-syncs optimus-master 1
+    EOF
+    fi
+
+    redis-sentinel "$SENTINEL_CONF" &
+    SENTINEL_PID=$!
+
+    # If either process exits, fail the pod so the kubelet restarts it cleanly.
+    while kill -0 "$REDIS_PID" 2>/dev/null && kill -0 "$SENTINEL_PID" 2>/dev/null; do
+      sleep 5
+    done
+    exit 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: optimus-redis
+  namespace: optimus
+  labels: { app: optimus-redis }
+spec:
+  serviceName: optimus-redis-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: optimus-redis }
+  template:
+    metadata:
+      labels: { app: optimus-redis }
+    spec:
+      terminationGracePeriodSeconds: 30
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app: optimus-redis }
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          command: ["/bin/sh", "/scripts/start.sh"]
+          ports:
+            - name: redis
+              containerPort: 6379
+            - name: sentinel
+              containerPort: 26379
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            # The bootstrap master is always pod-0; Sentinel re-points clients
+            # to the current primary after a failover.
+            - name: MASTER_HOST
+              value: "optimus-redis-0.optimus-redis-headless.optimus.svc.cluster.local"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: scripts
+              mountPath: /scripts
+          readinessProbe:
+            exec: { command: ["redis-cli", "-p", "6379", "ping"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["redis-cli", "-p", "6379", "ping"] }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "512Mi" }
+      volumes:
+        - name: scripts
+          configMap:
+            name: optimus-redis-scripts
+            defaultMode: 0555
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

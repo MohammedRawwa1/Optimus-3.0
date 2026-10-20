@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: optimus-config
+  namespace: optimus
+data:
+  NODE_ENV: "production"
+  PORT: "3100"
+  HOST: "0.0.0.0"
+  MCP_WS_PORT: "3101"
+  LOG_LEVEL: "info"
+
+  # --- Redis (HA: 3-node Sentinel) ------------------------------------------
+  # When REDIS_SENTINELS is set the driver connects through Sentinel and follows
+  # a failover automatically. REDIS_URL stays as a fallback for older setups.
+  REDIS_URL: "redis://optimus-redis-0.optimus-redis-headless.optimus.svc.cluster.local:6379"
+  REDIS_SENTINELS: "optimus-redis-0.optimus-redis-headless.optimus.svc.cluster.local:26379,optimus-redis-1.optimus-redis-headless.optimus.svc.cluster.local:26379,optimus-redis-2.optimus-redis-headless.optimus.svc.cluster.local:26379"
+  REDIS_SENTINEL_MASTER: "optimus-master"
+
+  # --- Kafka (HA: 3-broker KRaft cluster) -----------------------------------
+  # Comma-separated, one entry per broker pod.
+  KAFKA_BROKERS: "optimus-kafka-0.optimus-kafka-headless.optimus.svc.cluster.local:9092,optimus-kafka-1.optimus-kafka-headless.optimus.svc.cluster.local:9092,optimus-kafka-2.optimus-kafka-headless.optimus.svc.cluster.local:9092"
+
+  # memory | redis | kafka | rabbitmq — must match the broker you deploy.
+  OPTIMUS_MESSAGE_TRANSPORT: "memory"
+
+  # Same-origin via the Ingress, so reflecting the request origin is safe.
+  CORS_ORIGIN: "*"
+  OPTIMUS_COOKIE_SECURE: "true"
+
+  # Must match the NEXT_PUBLIC_API_URL the web image was built with.
+  OPTIMUS_PUBLIC_URL: "https://optimus.example.com"

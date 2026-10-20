@@ -1,0 +1,164 @@
+{{- if .Values.rabbitmq.enabled }}
+{{- $fn := include "optimus.fullname" . -}}
+{{- $ns := include "optimus.namespace" . -}}
+{{- $secret := include "optimus.secretName" . -}}
+# HA RabbitMQ: `replicas` nodes in one cluster with peer-discovery-k8s and
+# quorum queues by default.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-rabbitmq-headless
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-rabbitmq
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: {{ $fn }}-rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: epmd
+      port: 4369
+      targetPort: 4369
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-rabbitmq
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-rabbitmq
+spec:
+  selector:
+    app: {{ $fn }}-rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fn }}-rabbitmq-config
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-rabbitmq
+data:
+  rabbitmq.conf: |
+    loopback_users.guest = false
+    cluster_formation.peer_discovery_backend = rabbit_peer_discovery_k8s
+    cluster_formation.k8s.host = kubernetes.default.svc.cluster.local
+    cluster_formation.k8s.address_type = hostname
+    cluster_formation.node_cleanup.interval = 10
+    cluster_formation.node_cleanup.only_log_warning = true
+    default_queue_type = quorum
+    cluster_partition_handling = pause_minority
+  enabled_plugins: |
+    [rabbitmq_management,rabbitmq_peer_discovery_k8s].
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fn }}-rabbitmq
+  namespace: {{ $ns }}
+  labels:
+    {{- include "optimus.labels" . | nindent 4 }}
+    app: {{ $fn }}-rabbitmq
+spec:
+  serviceName: {{ $fn }}-rabbitmq-headless
+  replicas: {{ .Values.rabbitmq.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: {{ $fn }}-rabbitmq
+  template:
+    metadata:
+      labels:
+        app: {{ $fn }}-rabbitmq
+    spec:
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: {{ $fn }}-rabbitmq
+      containers:
+        - name: rabbitmq
+          image: {{ .Values.rabbitmq.image }}
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              export RABBITMQ_USE_LONGNAME=true
+              export RABBITMQ_NODENAME="rabbit@${HOSTNAME}.{{ $fn }}-rabbitmq-headless.{{ $ns }}.svc.cluster.local"
+              exec docker-entrypoint.sh rabbitmq-server
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+            - name: epmd
+              containerPort: 4369
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              value: "optimus"
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.rabbitmq.passwordKey }}
+            - name: RABBITMQ_ERLANG_COOKIE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.rabbitmq.erlangCookieKey }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+            - name: config
+              mountPath: /etc/rabbitmq/rabbitmq.conf
+              subPath: rabbitmq.conf
+            - name: config
+              mountPath: /etc/rabbitmq/enabled_plugins
+              subPath: enabled_plugins
+          readinessProbe:
+            exec: { command: ["rabbitmq-diagnostics", "-q", "check_running"] }
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 6
+          livenessProbe:
+            exec: { command: ["rabbitmq-diagnostics", "-q", "ping"] }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.rabbitmq.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fn }}-rabbitmq-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.rabbitmq.storageClassName }}
+        storageClassName: {{ .Values.rabbitmq.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.rabbitmq.storage }}
+{{- end }}

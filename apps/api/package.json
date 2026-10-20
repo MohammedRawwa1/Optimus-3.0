@@ -1,0 +1,49 @@
+{
+  "name": "@optimus/api",
+  "version": "0.2.0",
+  "private": true,
+  "description": "MIMO 2.6 REST API — Fastify server for agent orchestration",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts",
+    "dev:types": "tsc --watch",
+    "start": "node dist/index.js",
+    "dev:start": "tsx watch src/index.ts",
+    "clean": "rm -rf dist",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.0",
+    "@fastify/multipart": "^10.0.0",
+    "@fastify/rate-limit": "^10.0.0",
+    "@fastify/swagger": "^9.8.1",
+    "@fastify/swagger-ui": "^6.1.0",
+    "@optimus/agent-design": "workspace:*",
+    "@optimus/core": "workspace:*",
+    "@optimus/mcp": "workspace:*",
+    "@optimus/orchestrator": "workspace:*",
+    "@optimus/plugin-system": "workspace:*",
+    "@optimus/prompt-engine": "workspace:*",
+    "@optimus/second-brain": "workspace:*",
+    "@optimus/taste-engine": "workspace:*",
+    "@optimus/social-skills": "workspace:*",
+    "@optimus/marketing-skills": "workspace:*",
+    "@optimus/skills-engine": "workspace:*",
+    "@optimus/workflow-engine": "workspace:*",
+    "fastify": "^5.0.0"
+  },
+  "optionalDependencies": {
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "pino-pretty": "^11.0.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
